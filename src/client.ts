@@ -8,6 +8,7 @@ import type { TypeOnly } from './type-model.ts'
 import type { AirspaceRecord, Identity, Infer, InferRecordKey, IsSingleton, ListQuery, PageQuery, Plain, RecordInput, RecordSchema, SortSpec, ValidationIssue, ValidationResult, WriteResult } from './types.ts'
 import { jsonToLex, lexToJson } from '@atproto/lex-json'
 import { LexValidationError } from '@atproto/lex-schema'
+import { SPACE_URI_PREFIX } from './backend.ts'
 import { MAX_BATCH } from './batch.ts'
 import { AirspaceError, ConflictError, ValidationError } from './errors.ts'
 import { literalKey } from './model.ts'
@@ -290,7 +291,7 @@ export function createCollectionClient<S extends RecordSchema, R extends Relatio
 
   const uriOf = (ref: RefField): string | undefined => {
     const uri = typeof ref === 'string' ? ref : ref?.uri
-    return uri?.startsWith('at://') ? uri : undefined
+    return uri?.startsWith('at://') || uri?.startsWith(SPACE_URI_PREFIX) ? uri : undefined
   }
 
   /** The URIs a relation field points at: at most one for `belongsTo`, the whole list for `hasMany`. */

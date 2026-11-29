@@ -45,7 +45,7 @@ const lexicons = defineLexicons({
       createdAt: l.string({ format: 'datetime' }),
     }),
   }),
-  'dev.example.studio': l.space({ key: 'literal:self', name: 'Studio', description: 'Drafts.', collections: ['dev.example.project'] }),
+  'dev.example.studio': l.space({ key: 'literal:self', title: 'Studio', description: 'Drafts.', collections: ['dev.example.project'] }),
 })
 
 describe('defineLexicons', () => {
@@ -60,7 +60,7 @@ describe('defineLexicons', () => {
     expectTypeOf<Infer<typeof badge>['colour']>().toEqualTypeOf<'red' | 'green' | (string & NonNullable<unknown>) | undefined>()
     expectTypeOf<Infer<typeof project>['createdAt']>().toEqualTypeOf<lex.DatetimeString>()
 
-    expect(lexicons['dev.example.studio']).toEqual({ nsid: 'dev.example.studio', key: 'literal:self', name: 'Studio', description: 'Drafts.', collections: ['dev.example.project'] })
+    expect(lexicons['dev.example.studio']).toEqual({ nsid: 'dev.example.studio', key: 'literal:self', title: 'Studio', description: 'Drafts.', collections: ['dev.example.project'] })
     expectTypeOf(lexicons['dev.example.studio'].key).toEqualTypeOf<'literal:self'>()
     expect(lexicons['dev.example.defs'].badge).toBe(badge)
     expect(lexicons['dev.example.defs'].featured.value).toBe('dev.example.defs#featured')
@@ -130,7 +130,7 @@ describe('toLexiconJson', () => {
       },
     })
     expect(byId['dev.example.studio']!.defs).toEqual({
-      main: { type: 'space', key: 'literal:self', name: 'Studio', description: 'Drafts.', collections: ['dev.example.project'] },
+      main: { type: 'space', key: 'literal:self', title: 'Studio', description: 'Drafts.', collections: ['dev.example.project'] },
     })
   })
 
@@ -159,6 +159,11 @@ describe('toLexiconJson', () => {
     ]) {
       expect(fromJson.safeParse(value).success, JSON.stringify(value)).toBe(fromDsl.safeParse(value).success)
     }
+  })
+
+  it('emits a space\'s title', () => {
+    const titled = defineLexicons('dev.example', { project: { name: field.text() }, studio: space(['project'], { title: 'Studio' }) })
+    expect(toLexiconJson(titled).find(d => d.id === 'dev.example.studio')!.defs.main).toMatchObject({ type: 'space', title: 'Studio' })
   })
 
   it('hoists a ref to an object that is not a def', () => {

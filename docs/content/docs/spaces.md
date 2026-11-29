@@ -3,7 +3,7 @@
 Anything in your repo is public straight away, which is no good for drafts. A [permissioned space](https://github.com/bluesky-social/proposals/tree/main/0016-permissioned-data) is a private area of the same repo, using the same collections and schemas.
 
 > [!WARNING]
-> Spaces are experimental. They need a PDS running prerelease software: atproto's `permissioned-data` branch, or the `@atproto/pds` [spaces alpha](https://atproto.com/blog/atproto-spaces-alpha). Hosted PDSes, including `bsky.social`, do not support them yet. The API may change.
+> Spaces are experimental. They need a PDS running the `@atproto/pds` [spaces alpha](https://atproto.com/blog/atproto-spaces-alpha). Hosted PDSes, including `bsky.social`, do not support them yet. The API may change.
 
 ## drafting and publishing
 
@@ -32,19 +32,27 @@ Without support, a space call throws [`SpacesUnsupportedError`](/docs/errors).
 
 ## managing a space
 
-`airspace.workspace.manage` creates a space and sets who can see it. Reading and writing are set separately, each to `'public'`, `'member-list'` or `{ managingApp: did }`:
+`airspace.workspace.manage` creates a space and sets who can see it. A space has one policy:
+
+- `{ type: 'personal' }` is for data only you should see, such as drafts or bookmarks.
+- `{ type: 'member' }` gives access by member list. `publicRead` and `publicWrite` open it to everyone, and `allowedApps` limits reads to those OAuth client IDs. This is the default.
+- `{ type: 'managed', managingApp: 'did:web:example.com#app' }` asks a managing app about every read and write.
 
 ```ts
-await airspace.workspace.manage.ensure({ read: 'member-list', write: 'member-list', appAccess: 'open' })
-await airspace.workspace.manage.update({ read: 'public' })
+await airspace.workspace.manage.ensure({ policy: { type: 'personal' } })
+await airspace.workspace.manage.update({ type: 'member', publicRead: true }) // replaces the whole policy
 await airspace.workspace.manage.members.add(did) // read and write, unless you pass { read, write }
 await airspace.workspace.manage.members.list() // [{ did, read, write }]
 
 await airspace.workspace.manage.exists() // is the space there at all?
-await airspace.workspace.manage.info() // how is it configured? `null` until `ensure()`
+await airspace.workspace.manage.info() // { uri, policy }, or `null` until `ensure()`
 ```
 
-You only need `ensure()` for a shared space. Writing to your own space creates it but leaves it unconfigured.
+Call `ensure()` before the first write, even to your own space: writing to a space that doesn't exist fails. An existing space keeps its policy. `update()` replaces the policy wholesale, and switching to another type discards the old one's state, such as the member list.
+
+Space URIs look like `at:space/{did}/{type}/{skey}`, and a record in a space adds `/{author}/{collection}/{rkey}`.
+
+Spaces refuse app password sessions. Use OAuth, or log in with the account password for scripts.
 
 Over OAuth each operation is a separate grant, asked for with `manage` in [`scopesFor`](/docs/oauth): `update()` and a second `ensure()` need `update`, and `delete()` needs `delete`.
 

@@ -115,65 +115,83 @@ export async function* paginate(page: Backend['page'], schema: RecordSchema, lim
   } while (cursor)
 }
 
-export type SpaceUri = `at://${string}`
+export type SpaceUri = `at:space/${string}`
 
-/** `at://{authority}/space/{type}/{skey}` */
+export const SPACE_URI_PREFIX = 'at:space/'
+
+/** `at:space/{authority}/{type}/{skey}` */
 export function spaceUri(authority: DidString, type: string, skey: string): SpaceUri {
-  return `at://${authority}/space/${type}/${skey}`
+  return `${SPACE_URI_PREFIX}${authority}/${type}/${skey}`
 }
 
 const NSID = /^[a-z][a-z0-9-]{0,62}(?:\.[a-z0-9][a-z0-9-]{0,62})+\.[a-z][a-z0-9]{0,62}$/i
 const RKEY = /^(?!\.\.?$)[\w.:~-]{1,512}$/
 
-const malformed = (uri: string, what: string): AirspaceError => new AirspaceError(`malformed at:// URI (${what}): ${uri}`)
+const malformed = (uri: string, what: string): AirspaceError => new AirspaceError(`malformed AT URI (${what}): ${uri}`)
 
-/** Parse a public or space AT URI, throwing on any malformed part. */
-export function parseAtUri(uri: string): {
+export interface ParsedAtUri {
   authority: DidString
   space?: { type: string, skey: string }
   author?: DidString
   collection?: string
   rkey?: string
-} {
+}
+
+/**
+ * Parse a public (`at://{did}/{collection}/{rkey}`) or space
+ * (`at:space/{spaceDid}/{type}/{skey}[/{author}/{collection}/{rkey}]`) AT URI,
+ * throwing on any malformed part.
+ */
+export function parseAtUri(uri: string): ParsedAtUri {
+  if (uri.length > 8192)
+    throw new AirspaceError(`not an AT URI: ${uri}`)
+  if (uri.startsWith(SPACE_URI_PREFIX))
+    return parseSpacePath(uri, uri.slice(SPACE_URI_PREFIX.length).split('/'))
   const m = /^at:\/\/([^/?#]+)(?:\/(.*))?$/.exec(uri)
-  if (!m || uri.length > 8192)
-    throw new AirspaceError(`not an at:// URI: ${uri}`)
+  if (!m)
+    throw new AirspaceError(`not an AT URI: ${uri}`)
   const authority = m[1]!
   if (!isDid(authority) && !isHandle(authority))
     throw malformed(uri, 'authority')
   const parts = m[2] === undefined ? [] : m[2].split('/')
   if (parts.some(part => !part))
     throw malformed(uri, 'empty segment')
-  const collectionAt = (index: number): string | undefined => {
-    const collection = parts[index]
-    if (collection !== undefined && !NSID.test(collection))
-      throw malformed(uri, 'collection')
-    return collection
-  }
-  const rkeyAt = (index: number): string | undefined => {
-    const rkey = parts[index]
-    if (rkey !== undefined && !RKEY.test(rkey))
-      throw malformed(uri, 'rkey')
-    return rkey
-  }
-  if (parts[0] === 'space') {
-    if (parts.length > 6)
-      throw malformed(uri, 'too many segments')
-    const [, type, skey, author] = parts
-    if (!type || !skey || !NSID.test(type) || !RKEY.test(skey))
-      throw new AirspaceError(`malformed space URI: ${uri}`)
-    if (author !== undefined && !isDid(author))
-      throw malformed(uri, 'author')
-    return { authority: authority as DidString, space: { type, skey }, author: author as DidString | undefined, collection: collectionAt(4), rkey: rkeyAt(5) }
-  }
   if (parts.length > 2)
     throw malformed(uri, 'too many segments')
-  return { authority: authority as DidString, author: authority as DidString, collection: collectionAt(0), rkey: rkeyAt(1) }
+  return { authority: authority as DidString, author: authority as DidString, collection: collectionAt(uri, parts[0]), rkey: rkeyAt(uri, parts[1]) }
+}
+
+function collectionAt(uri: string, collection: string | undefined): string | undefined {
+  if (collection !== undefined && !NSID.test(collection))
+    throw malformed(uri, 'collection')
+  return collection
+}
+
+function rkeyAt(uri: string, rkey: string | undefined): string | undefined {
+  if (rkey !== undefined && !RKEY.test(rkey))
+    throw malformed(uri, 'rkey')
+  return rkey
+}
+
+/** `[spaceDid, type, skey]` or `[spaceDid, type, skey, author, collection, rkey]`: no other lengths are valid. */
+function parseSpacePath(uri: string, parts: string[]): ParsedAtUri {
+  if (parts.some(part => !part))
+    throw malformed(uri, 'empty segment')
+  if (parts.length !== 3 && parts.length !== 6)
+    throw new AirspaceError(`malformed space URI: ${uri}`)
+  const [authority, type, skey, author, collection, rkey] = parts as [string, string, string, string?, string?, string?]
+  if (!isDid(authority))
+    throw malformed(uri, 'authority')
+  if (!NSID.test(type) || !RKEY.test(skey))
+    throw new AirspaceError(`malformed space URI: ${uri}`)
+  if (author !== undefined && !isDid(author))
+    throw malformed(uri, 'author')
+  return { authority: authority as DidString, space: { type, skey }, author: author as DidString | undefined, collection: collectionAt(uri, collection), rkey: rkeyAt(uri, rkey) }
 }
 
 /**
- * Rewrite refs into this space as `at://author/collection/rkey`: a space URI is
- * not a valid `at-uri`, and a published copy should carry its draft's refs.
+ * Rewrite refs into this space as `at://author/collection/rkey`, so a
+ * published copy carries its draft's refs.
  */
 export function repoShapedRefs(value: LexMap, space: SpaceUri, repo: DidString): LexMap {
   const prefix = `${space}/${repo}/`

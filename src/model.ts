@@ -142,7 +142,8 @@ export interface SpaceDeclaration<N extends NsidString = NsidString, K extends s
   readonly key: K
   /** Defaults to the NSIDs of the collections passed to `defineSpace`. */
   readonly collections?: readonly string[]
-  readonly name?: string
+  /** Shown on the OAuth consent screen; falls back to the NSID. */
+  readonly title?: string
   readonly description?: string
 }
 

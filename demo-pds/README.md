@@ -45,10 +45,11 @@ fly machine run --schedule daily --command "node reset.mjs" \
 
 ## notes
 
-- `@atproto/pds@0.0.0-spaces-alpha-20260910230440`, the published build of atproto's `permissioned-data` branch. Those packages depend on each other with `^0.0.0-spaces-alpha-*` ranges, which also match unrelated broken `0.0.0` releases, so `pnpm-workspace.yaml` pins every one of them. The airspace test suite pins `@atproto/dev-env` to the same build.
+- `@atproto/pds` is pinned to a published build of atproto's spaces alpha, and the airspace test suite pins `@atproto/dev-env` to the same build. A newer alpha can migrate the databases in place without a way back, so back them up before upgrading.
 - `PDS_DEV_MODE` is local only, set by `local.mjs`, because the PDS refuses to start on `http://` without it. It also turns off SSRF protection, so never set it on the deployed host.
 - Invite codes cannot be chosen: `pnpm invite` mints one and prints it, and the docs deployment passes it as `NUXT_PDS_INVITE_CODE`. To cut the demo off, mint a fresh code and change that variable, or call `com.atproto.admin.disableInviteCodes`.
 - `local.mjs` runs `@did-plc/server` in memory on port 2582, so local runs never write to `plc.directory`. The real directory is public and permanent: every throwaway account leaves a `did:plc` behind that deleting the account does not remove.
-- Space writes create the space, so an owner writing to their own space needs no `createSpace` call, and `com.atproto.simplespace.getSpace` answers `SpaceNotFound` for such a space even while `listSpaces` lists it.
+- A space must be created with `com.atproto.space.createSpace` before anything is written to it, even by its owner. Writes to a missing space answer `SpaceNotFound`.
+- Space methods refuse app password sessions. `smoke.mjs` logs in with the account password.
 - The PDS does not validate third-party lexicons in spaces ([atproto#5433](https://github.com/bluesky-social/atproto/issues/5433)), which is why `smoke.mjs` passes `validate: false` and airspace validates space records itself.
 - `better-sqlite3` is the only native dependency and must match the running node. The `Dockerfile` compiles it in a builder stage because there are no musl prebuilds for alpine.

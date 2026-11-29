@@ -48,16 +48,15 @@ const created = await xrpc('com.atproto.repo.createRecord', {
 })
 step(`createRecord: ${created.uri}`)
 
-const space = await xrpc('com.atproto.simplespace.createSpace', {
+const { space: spaceRef } = await xrpc('com.atproto.space.createSpace', {
   token,
   body: {
-    type: 'space.getair.notes.workspace',
+    spaceType: 'space.getair.notes.workspace',
     skey: 'self',
-    readPolicy: { $type: 'com.atproto.simplespace.defs#memberListPolicy' },
-    writePolicy: { $type: 'com.atproto.simplespace.defs#memberListPolicy' },
-    appAccess: { $type: 'com.atproto.simplespace.defs#open' },
+    policy: { $type: 'com.atproto.memberspace.policy' },
   },
 })
+const space = { uri: spaceRef }
 step(`createSpace: ${space.uri}`)
 
 const draft = { $type: 'space.getair.notes.note', title: 'smoke draft', body: 'a space record', createdAt: new Date().toISOString() }
