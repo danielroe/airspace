@@ -1,5 +1,5 @@
 import type { Client } from '@atproto/lex-client'
-import type { DidString, RecordSchema } from '@atproto/lex-schema'
+import type { DidString, NsidString, RecordSchema, UriString } from '@atproto/lex-schema'
 import type { Backend, RawRecord, SpaceUri, WriteRef } from './backend.ts'
 import type { Space } from './model.ts'
 import { XrpcResponseError } from '@atproto/lex-client'
@@ -193,11 +193,11 @@ function policyToLex(input: SpacePolicyInput) {
   if (policy.type === 'personal')
     return com.atproto.personalspace.policy.$build({})
   if (policy.type === 'managed')
-    return com.atproto.managedspace.policy.$build({ managingApp: policy.managingApp as `did:${string}`, publishPolicy: policy.publishPolicy })
+    return com.atproto.managedspace.policy.$build({ managingApp: policy.managingApp, publishPolicy: policy.publishPolicy })
   return com.atproto.memberspace.policy.$build({
     publicRead: policy.publicRead,
     publicWrite: policy.publicWrite,
-    ...(policy.allowedApps ? { allowedApps: [...policy.allowedApps] as `${string}:${string}`[] } : {}),
+    ...(policy.allowedApps ? { allowedApps: [...policy.allowedApps] as UriString[] } : {}),
     publishPolicy: policy.publishPolicy,
     publishMembers: policy.publishMembers,
   })
@@ -261,7 +261,7 @@ export function createSpaceManager(space: Space, authority: DidString, client: C
   async function exists(): Promise<boolean> {
     let cursor: string | undefined
     do {
-      const res = await require().call(com.atproto.space.listSpaces, { spaceType: space.type as `${string}.${string}.${string}`, spaceDid: authority, limit: PAGE, cursor })
+      const res = await require().call(com.atproto.space.listSpaces, { spaceType: space.type as NsidString, spaceDid: authority, limit: PAGE, cursor })
       if (res.spaces.some(view => view.space === uri))
         return true
       cursor = res.cursor
@@ -279,7 +279,7 @@ export function createSpaceManager(space: Space, authority: DidString, client: C
       const policy = options.policy ?? DEFAULT_POLICY
       try {
         await require().call(com.atproto.space.createSpace, {
-          spaceType: space.type as `${string}.${string}.${string}`,
+          spaceType: space.type as NsidString,
           skey: space.skey,
           policy: policyToLex(policy),
         })

@@ -10,6 +10,7 @@ Anything in your repo is public straight away, which is no good for drafts. A [p
 Declare a space with `space([...])` and `defineSpace`, as in [your content model](/docs/model). Its collections then have the same API public ones do:
 
 ```ts
+await airspace.workspace.manage.ensure() // before the first write, once per space
 const draft = await airspace.workspace.projects.create({ name: 'Not public yet', category: ref, createdAt: now })
 
 await airspace.workspace.projects.publish(draft.rkey) // copies to the public repo at the same key

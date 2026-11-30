@@ -48,7 +48,7 @@ const created = await xrpc('com.atproto.repo.createRecord', {
 })
 step(`createRecord: ${created.uri}`)
 
-const { space: spaceRef } = await xrpc('com.atproto.space.createSpace', {
+const { space } = await xrpc('com.atproto.space.createSpace', {
   token,
   body: {
     spaceType: 'space.getair.notes.workspace',
@@ -56,20 +56,19 @@ const { space: spaceRef } = await xrpc('com.atproto.space.createSpace', {
     policy: { $type: 'com.atproto.memberspace.policy' },
   },
 })
-const space = { uri: spaceRef }
-step(`createSpace: ${space.uri}`)
+step(`createSpace: ${space}`)
 
 const draft = { $type: 'space.getair.notes.note', title: 'smoke draft', body: 'a space record', createdAt: new Date().toISOString() }
 const write = await xrpc('com.atproto.space.createRecord', {
   token,
-  body: { space: space.uri, repo: did, collection: draft.$type, record: draft, validate: false },
+  body: { space, repo: did, collection: draft.$type, record: draft, validate: false },
 })
 step(`space.createRecord: ${write.uri}`)
 
 const rkey = write.uri.slice(write.uri.lastIndexOf('/') + 1)
 const read = await xrpc('com.atproto.space.getRecord', {
   token,
-  params: { space: space.uri, repo: did, collection: draft.$type, rkey },
+  params: { space, repo: did, collection: draft.$type, rkey },
 })
 if (read.value.title !== draft.title)
   throw new Error(`space.getRecord returned ${JSON.stringify(read.value)}`)
@@ -77,7 +76,7 @@ step(`space.getRecord: ${rkey} reads back`)
 
 const listed = await xrpc('com.atproto.space.listRecords', {
   token,
-  params: { space: space.uri, repo: did, collection: draft.$type },
+  params: { space, repo: did, collection: draft.$type },
 })
 step(`space.listRecords: ${listed.records.length} record(s)`)
 

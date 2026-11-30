@@ -50,6 +50,6 @@ fly machine run --schedule daily --command "node reset.mjs" \
 - Invite codes cannot be chosen: `pnpm invite` mints one and prints it, and the docs deployment passes it as `NUXT_PDS_INVITE_CODE`. To cut the demo off, mint a fresh code and change that variable, or call `com.atproto.admin.disableInviteCodes`.
 - `local.mjs` runs `@did-plc/server` in memory on port 2582, so local runs never write to `plc.directory`. The real directory is public and permanent: every throwaway account leaves a `did:plc` behind that deleting the account does not remove.
 - A space must be created with `com.atproto.space.createSpace` before anything is written to it, even by its owner. Writes to a missing space answer `SpaceNotFound`.
-- Space methods refuse app password sessions. `smoke.mjs` logs in with the account password.
+- Space methods refuse app password sessions, so `smoke.mjs` uses the access token from `com.atproto.server.createAccount` rather than an app password.
 - The PDS does not validate third-party lexicons in spaces ([atproto#5433](https://github.com/bluesky-social/atproto/issues/5433)), which is why `smoke.mjs` passes `validate: false` and airspace validates space records itself.
 - `better-sqlite3` is the only native dependency and must match the running node. The `Dockerfile` compiles it in a builder stage because there are no musl prebuilds for alpine.
