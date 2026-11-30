@@ -51,7 +51,7 @@ await airspace.workspace.manage.info() // { uri, policy }, or `null` until `ensu
 
 Call `ensure()` before the first write, even to your own space: writing to a space that doesn't exist fails. An existing space keeps its policy. `update()` replaces the policy wholesale, and switching to another type discards the old one's state, such as the member list.
 
-Space URIs look like `at:space/{did}/{type}/{skey}`, and a record in a space adds `/{author}/{collection}/{rkey}`.
+Space URIs look like `at:space/{did}/{type}/{skey}`, and a record in a space adds `/{author}/{collection}/{rkey}`. URIs in the earlier alpha form, `at://{did}/space/...`, are read as their `at:space/` equivalent.
 
 Spaces refuse app password sessions. Use OAuth, or log in with the account password for scripts.
 

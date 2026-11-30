@@ -124,6 +124,15 @@ export function spaceUri(authority: DidString, type: string, skey: string): Spac
   return `${SPACE_URI_PREFIX}${authority}/${type}/${skey}`
 }
 
+// TODO: remove with the spaces alpha, once `@atproto/syntax` stops reading the legacy form (`fromLegacySpaceUri`).
+const LEGACY_SPACE_URI = /^at:\/\/([^/?#]+)\/space\//
+
+/** Rewrite a spaces alpha URI, `at://{did}/space/...`, as `at:space/{did}/...`. Any other string is returned as is. */
+export function upgradeSpaceUri(uri: string): string {
+  const m = LEGACY_SPACE_URI.exec(uri)
+  return m ? `${SPACE_URI_PREFIX}${m[1]}/${uri.slice(m[0].length)}` : uri
+}
+
 const NSID = /^[a-z][a-z0-9-]{0,62}(?:\.[a-z0-9][a-z0-9-]{0,62})+\.[a-z][a-z0-9]{0,62}$/i
 const RKEY = /^(?!\.\.?$)[\w.:~-]{1,512}$/
 
@@ -140,9 +149,11 @@ export interface ParsedAtUri {
 /**
  * Parse a public (`at://{did}/{collection}/{rkey}`) or space
  * (`at:space/{spaceDid}/{type}/{skey}[/{author}/{collection}/{rkey}]`) AT URI,
- * throwing on any malformed part.
+ * throwing on any malformed part. A space URI in the spaces alpha form,
+ * `at://{spaceDid}/space/...`, is read as its `at:space/` equivalent.
  */
-export function parseAtUri(uri: string): ParsedAtUri {
+export function parseAtUri(input: string): ParsedAtUri {
+  const uri = upgradeSpaceUri(input)
   if (uri.length > 8192)
     throw new AirspaceError(`not an AT URI: ${uri}`)
   if (uri.startsWith(SPACE_URI_PREFIX))
@@ -201,7 +212,8 @@ export function repoShapedRefs(value: LexMap, space: SpaceUri, repo: DidString):
     if (node && typeof node === 'object' && Object.getPrototypeOf(node) === Object.prototype) {
       const out: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(node)) {
-        out[k] = k === 'uri' && typeof v === 'string' && v.startsWith(prefix) ? `at://${repo}/${v.slice(prefix.length)}` : walk(v)
+        const uri = k === 'uri' && typeof v === 'string' ? upgradeSpaceUri(v) : undefined
+        out[k] = uri?.startsWith(prefix) ? `at://${repo}/${uri.slice(prefix.length)}` : walk(v)
       }
       return out
     }

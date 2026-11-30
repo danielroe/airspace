@@ -2,10 +2,10 @@ import type { AirspaceRecord, Infer, Plain } from '../src/index.ts'
 import type { TestPds } from './pds.ts'
 import { l as lex } from '@atproto/lex-schema'
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { belongsTo, ConflictError, createAirspace, defineCollection, defineSpace, parseAtUri, ScopeError, SpacesUnsupportedError, ValidationError } from '../src/index.ts'
+import { belongsTo, ConflictError, createAirspace, defineCollection, defineSpace, hasMany, parseAtUri, ScopeError, SpacesUnsupportedError, ValidationError } from '../src/index.ts'
 import { com } from '../src/lex/index.ts'
 import { spacesSupported } from '../src/supported.ts'
-import { workspace as declaration, location, project, projectCategory, projectCategoryV2 } from './fixtures/lex.ts'
+import { bookmark, workspace as declaration, location, note, project, projectCategory, projectCategoryV2 } from './fixtures/lex.ts'
 import { countCalls, hideSpaces, startTestPds, stubXrpcError } from './pds.ts'
 
 type Project = Plain<Infer<typeof project>>
@@ -89,6 +89,13 @@ describe('defineSpace', () => {
     expect(parseAtUri('at://alice.example.com/dev.example.project/abc').authority).toBe('alice.example.com')
   })
 
+  it('reads a space URI in the earlier alpha form', () => {
+    expect(parseAtUri('at://did:plc:a/space/dev.example.workspace/self/did:plc:b/dev.example.project/abc'))
+      .toEqual(parseAtUri('at:space/did:plc:a/dev.example.workspace/self/did:plc:b/dev.example.project/abc'))
+    expect(parseAtUri('at://did:plc:a/space/dev.example.workspace/self').space).toEqual({ type: 'dev.example.workspace', skey: 'self' })
+    expect(() => parseAtUri('at://did:plc:a/space/dev.example.workspace')).toThrow(/malformed space URI/)
+  })
+
   it('rejects a space URI with a handle, a missing part or the wrong length', () => {
     for (const uri of [
       'at:space/alice.example.com/dev.example.workspace/self',
@@ -116,7 +123,6 @@ describe('defineSpace', () => {
       'at://did:plc:foo/not-an-nsid/abc',
       'at://did:plc:foo/dev.example.project/has space',
       'at://did:plc:foo/dev.example.project/..',
-      'at://did:plc:a/space/dev.example.workspace/self',
     ]) {
       expect(() => parseAtUri(uri), uri).toThrow(/malformed|not an AT URI/)
     }
@@ -370,6 +376,26 @@ describe('space client', () => {
 
     expect((await airspace.resolve(draft.uri, categories))?.value.name).toBe('Draft category')
     expect((await airspace.resolve(draft.uri))?.cid).toBe(draft.cid)
+    const legacy = draft.uri.replace(/^at:space\/([^/]+)\//, 'at://$1/space/')
+    expect((await airspace.resolve(legacy, categories))?.value.name).toBe('Draft category')
+  })
+
+  it('follows refs holding space URIs, in either form', async () => {
+    const account = await pds.account()
+    const notes = defineCollection(note)
+    const bookmarks = defineCollection(bookmark, { relations: { tags: hasMany(notes, 'tags') } })
+    const shelf = defineSpace({ nsid: 'dev.example.shelf', key: 'literal:self' }, { collections: { notes, bookmarks } })
+    const airspace = createAirspace({ identity: { did: account.did, service: pds.service }, spaces: { shelf }, session: account.session })
+    await airspace.shelf.manage.ensure()
+    const tags = await Promise.all(['first', 'second'].map(body => airspace.shelf.notes.create({ body })))
+    const created = await airspace.shelf.bookmarks.create({ subject: 'https://example.com', label: 'tagged' })
+    const stored = (await airspace.shelf.bookmarks.get(created.rkey))!
+    const legacy = (uri: string) => uri.replace(/^at:space\/([^/]+)\//, 'at://$1/space/')
+
+    for (const form of [(uri: string) => uri, legacy]) {
+      const record = { ...stored, value: { ...stored.value, tags: tags.map(tag => ({ uri: form(tag.uri), cid: tag.cid })) } }
+      expect((await airspace.shelf.bookmarks.resolve(record, 'tags')).map(tag => tag.uri)).toEqual(tags.map(tag => tag.uri))
+    }
   })
 
   it('batches writes inside the space in one commit', async () => {
@@ -410,6 +436,9 @@ describe('space client', () => {
 
     const stored = await airspace.workspace.projects.get(draft.rkey)
     expect(stored!.value.category.uri).toBe(`at://${account.did}/dev.example.projectCategory/${cat.rkey}`)
+    const legacy = cat.uri.replace(/^at:space\/([^/]+)\//, 'at://$1/space/')
+    const fromLegacy = await airspace.workspace.projects.create({ name: 'Legacy ref', category: { uri: legacy, cid: cat.cid }, createdAt: now() })
+    expect((await airspace.workspace.projects.get(fromLegacy.rkey))!.value.category.uri).toBe(stored!.value.category.uri)
 
     const [joined] = await airspace.workspace.projects.list({ with: ['category'] })
     expect(joined!.related.category?.value.name).toBe('Draft category')

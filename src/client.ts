@@ -8,7 +8,7 @@ import type { TypeOnly } from './type-model.ts'
 import type { AirspaceRecord, Identity, Infer, InferRecordKey, IsSingleton, ListQuery, PageQuery, Plain, RecordInput, RecordSchema, SortSpec, ValidationIssue, ValidationResult, WriteResult } from './types.ts'
 import { jsonToLex, lexToJson } from '@atproto/lex-json'
 import { LexValidationError } from '@atproto/lex-schema'
-import { SPACE_URI_PREFIX } from './backend.ts'
+import { SPACE_URI_PREFIX, upgradeSpaceUri } from './backend.ts'
 import { MAX_BATCH } from './batch.ts'
 import { AirspaceError, ConflictError, ValidationError } from './errors.ts'
 import { literalKey } from './model.ts'
@@ -290,7 +290,8 @@ export function createCollectionClient<S extends RecordSchema, R extends Relatio
   }
 
   const uriOf = (ref: RefField): string | undefined => {
-    const uri = typeof ref === 'string' ? ref : ref?.uri
+    const held = typeof ref === 'string' ? ref : ref?.uri
+    const uri = held && upgradeSpaceUri(held)
     return uri?.startsWith('at://') || uri?.startsWith(SPACE_URI_PREFIX) ? uri : undefined
   }
 
