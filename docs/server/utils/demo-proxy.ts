@@ -1,7 +1,7 @@
 import { notes, profile, tags, workspace } from '#shared/collections'
 
-const collections = new Set([notes.nsid, tags.nsid, profile.nsid])
-const spaces = new Set([workspace.type])
+const collections = new Set<string>([notes.nsid, tags.nsid, profile.nsid])
+const spaces = new Set<string>([workspace.type])
 
 const anonymous = new Set([
   'com.atproto.identity.resolveHandle',
@@ -21,7 +21,7 @@ const authenticated = new Set([
   'com.atproto.server.getSession',
 ])
 
-const authenticatedPrefixes = ['com.atproto.space.', 'com.atproto.simplespace.']
+const authenticatedPrefixes = ['com.atproto.space.']
 
 export const blobLimit = 1_000_000
 
@@ -52,8 +52,8 @@ export function inspect({ method, params, body }: ProxyRequest): ProxyDecision {
   }
 
   for (const uri of values('space')) {
-    const [, , , literal, type] = uri.split('/')
-    if (literal !== 'space' || !type || !spaces.has(type))
+    const [prefix, , type] = uri.split('/')
+    if (prefix !== 'at:space' || !type || !spaces.has(type))
       return deny(`the demo grant only covers the ${workspace.type} space`)
   }
 
