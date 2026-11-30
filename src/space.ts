@@ -216,10 +216,7 @@ function policyFromLex(value: { $type?: string } & Record<string, unknown>): Spa
 }
 
 export interface SpaceManager {
-  /**
-   * Whether the space holds any of this repo's data, or is governed by this
-   * account, from `com.atproto.space.listSpaces`.
-   */
+  /** Whether the space has been created and not deleted. */
   exists: () => Promise<boolean>
   /** The space's policy, or `null` when the space has not been created. */
   info: () => Promise<SpaceInfo | null>
@@ -258,19 +255,8 @@ export function createSpaceManager(space: Space, authority: DidString, client: C
     }
   }
 
-  async function exists(): Promise<boolean> {
-    let cursor: string | undefined
-    do {
-      const res = await require().call(com.atproto.space.listSpaces, { spaceType: space.type as NsidString, spaceDid: authority, limit: PAGE, cursor })
-      if (res.spaces.some(view => view.space === uri))
-        return true
-      cursor = res.cursor
-    } while (cursor)
-    return false
-  }
-
   return {
-    exists,
+    exists: async () => (await info()) !== null,
     info,
     async ensure(options = {}) {
       const existing = await info()

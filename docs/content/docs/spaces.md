@@ -55,7 +55,7 @@ Space URIs look like `at:space/{did}/{type}/{skey}`, and a record in a space add
 
 Spaces refuse app password sessions. Use OAuth, or log in with the account password for scripts.
 
-Over OAuth each operation is a separate grant, asked for with `manage` in [`scopesFor`](/docs/oauth): `update()` and a second `ensure()` need `update`, and `delete()` needs `delete`.
+Over OAuth each operation is a separate grant, asked for with `manage` in [`scopesFor`](/docs/oauth): `update()`, `members.add()` and `members.remove()` need `update`, and `delete()` needs `delete`.
 
 > [!WARNING]
 > Blobs uploaded into a space are currently readable through the public `sync.getBlob` endpoint ([atproto#5435](https://github.com/bluesky-social/atproto/issues/5435)). Don't put images in a space that you'd mind being seen.

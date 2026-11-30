@@ -48,7 +48,7 @@ Every consent includes `atproto`, and a scope the client did not declare throws 
 
 ## managing your own spaces
 
-A space of your own is asked for with `manage=create`, which is enough to create it and write into it. Each operation is granted on its own, so ask for `update` to call `manage.update()` (or `manage.ensure()` on a space that already exists) and `delete` to call `manage.delete()`:
+A space of your own is asked for with `manage=create`, which is enough to create it and write into it. Each operation is granted on its own, so ask for `update` to call `manage.update()` or change members, and `delete` to call `manage.delete()`:
 
 ```ts
 scopesFor({ spaces: { workspace }, manage: ['create', 'update'] })

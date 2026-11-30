@@ -168,9 +168,15 @@ describe('space client', () => {
     await expect(airspace.workspace.projects.create(draft)).rejects.toThrow(/Space not found/)
 
     await airspace.workspace.manage.ensure()
+    const calls = countCalls()
     expect(await airspace.workspace.manage.exists()).toBe(true)
+    vi.unstubAllGlobals()
+    expect(calls).toEqual(['com.atproto.space.getSpace'])
     await airspace.workspace.projects.create(draft)
     expect(await airspace.workspace.projects.list()).toHaveLength(1)
+
+    await airspace.workspace.manage.delete()
+    expect(await airspace.workspace.manage.exists()).toBe(false)
   })
 
   it('creates a personal space, and keeps the policy of one that exists', async () => {
