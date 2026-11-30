@@ -158,7 +158,7 @@ export interface SpaceInfo {
 }
 
 export interface EnsureSpaceOptions {
-  /** The policy to create the space with. Defaults to a member list with no members. */
+  /** The policy to create the space with. Defaults to `{ type: 'personal' }`. */
   policy?: SpacePolicyInput
 }
 
@@ -171,7 +171,7 @@ export interface SpaceMember {
 
 export type SpaceMemberAccess = Partial<Omit<SpaceMember, 'did'>>
 
-const DEFAULT_POLICY: SpacePolicyInput = { type: 'member' }
+const DEFAULT_POLICY: SpacePolicyInput = { type: 'personal' }
 
 function normalizePolicy(policy: SpacePolicyInput): SpacePolicy {
   if (policy.type === 'personal')

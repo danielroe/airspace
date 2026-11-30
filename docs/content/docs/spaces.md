@@ -35,12 +35,12 @@ Without support, a space call throws [`SpacesUnsupportedError`](/docs/errors).
 
 `airspace.workspace.manage` creates a space and sets who can see it. A space has one policy:
 
-- `{ type: 'personal' }` is for data only you should see, such as drafts or bookmarks.
-- `{ type: 'member' }` gives access by member list. `publicRead` and `publicWrite` open it to everyone, and `allowedApps` limits reads to those OAuth client IDs. This is the default.
+- `{ type: 'personal' }` is for data only you should see, such as drafts or bookmarks. This is the default.
+- `{ type: 'member' }` gives access by member list. `publicRead` and `publicWrite` open it to everyone, and `allowedApps` limits reads to those OAuth client IDs.
 - `{ type: 'managed', managingApp: 'did:web:example.com#app' }` asks a managing app about every read and write.
 
 ```ts
-await airspace.workspace.manage.ensure({ policy: { type: 'personal' } })
+await airspace.workspace.manage.ensure({ policy: { type: 'member' } }) // or `ensure()` for a personal space
 await airspace.workspace.manage.update({ type: 'member', publicRead: true }) // replaces the whole policy
 await airspace.workspace.manage.members.add(did) // read and write, unless you pass { read, write }
 await airspace.workspace.manage.members.list() // [{ did, read, write }]

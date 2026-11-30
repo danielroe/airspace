@@ -141,7 +141,7 @@ describe('space client', () => {
     const { airspace } = await setup()
     expect(await airspace.workspace.manage.info()).toBeNull()
 
-    const created = await airspace.workspace.manage.ensure()
+    const created = await airspace.workspace.manage.ensure({ policy: { type: 'member' } })
     expect(created).toEqual({ uri: await airspace.workspace.uri(), policy: { type: 'member', publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false } })
     expect(await airspace.workspace.manage.ensure()).toEqual(created)
 
@@ -185,11 +185,18 @@ describe('space client', () => {
     expect(await airspace.workspace.manage.exists()).toBe(false)
   })
 
-  it('creates a personal space, and keeps the policy of one that exists', async () => {
+  it('creates a personal space by default, and keeps the policy of one that exists', async () => {
     const { airspace } = await setup()
-    const created = await airspace.workspace.manage.ensure({ policy: { type: 'personal' } })
+    const created = await airspace.workspace.manage.ensure()
     expect(created).toEqual({ uri: await airspace.workspace.uri(), policy: { type: 'personal' } })
     expect(await airspace.workspace.manage.ensure({ policy: { type: 'member', publicRead: true } })).toEqual(created)
+  })
+
+  it('settles concurrent ensure() calls on one space', async () => {
+    const { airspace } = await setup()
+    const [a, b] = await Promise.all([airspace.workspace.manage.ensure(), airspace.workspace.manage.ensure()])
+    expect(a).toEqual({ uri: await airspace.workspace.uri(), policy: { type: 'personal' } })
+    expect(b).toEqual(a)
   })
 
   it('reads and writes typed records inside the space, invisible to the public repo', async () => {

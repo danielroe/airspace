@@ -119,7 +119,7 @@ async function build(account: DemoAccount) {
     session,
   })
   if (await airspace.workspace.supported())
-    await airspace.workspace.manage.ensure({ policy: { type: 'personal' } })
+    await airspace.workspace.manage.ensure()
   return { session, airspace }
 }
 
