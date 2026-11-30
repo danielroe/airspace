@@ -166,6 +166,16 @@ describe('toLexiconJson', () => {
     expect(toLexiconJson(titled).find(d => d.id === 'dev.example.studio')!.defs.main).toMatchObject({ type: 'space', title: 'Studio' })
   })
 
+  it('refuses a space title outside 1 to 64 bytes', () => {
+    for (const title of ['', 'é'.repeat(33)]) {
+      const model = defineLexicons({ 'dev.example.studio': l.space({ key: 'literal:self', title }) })
+      expect(() => toLexiconJson(model), JSON.stringify(title)).toThrow(/1 to 64 bytes/)
+      const built = defineLexicons('dev.example', { project: { name: field.text() }, studio: space(['project'], { title }) })
+      expect(() => toLexiconJson(built), JSON.stringify(title)).toThrow(/1 to 64 bytes/)
+    }
+    expect(() => toLexiconJson(defineLexicons({ 'dev.example.studio': l.space({ key: 'literal:self', title: 'é'.repeat(32) }) }))).not.toThrow()
+  })
+
   it('hoists a ref to an object that is not a def', () => {
     const orphan = l.object({ x: l.string() })
     const model = defineLexicons({ 'dev.example.bad': l.record({ key: 'tid', record: l.object({ thing: l.ref(() => orphan, { description: 'Inline.' }) }) }) })

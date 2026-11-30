@@ -41,7 +41,7 @@ export interface SpaceDef<K extends string = string> {
   readonly type: 'space'
   readonly key: K
   readonly collections?: readonly string[]
-  /** Shown on the OAuth consent screen; falls back to the NSID. */
+  /** Shown on the OAuth consent screen; falls back to the NSID. At most 64 bytes of UTF-8. */
   readonly title?: string
   readonly description?: string
 }
@@ -299,6 +299,9 @@ function topLevel(def: unknown, where: string, ctx: Emit): Record<string, unknow
   }
   if (def && typeof def === 'object' && 'nsid' in def) {
     const { nsid, ...rest } = def as SpaceDeclaration
+    const titleBytes = rest.title === undefined ? undefined : new TextEncoder().encode(rest.title).length
+    if (titleBytes !== undefined && (titleBytes < 1 || titleBytes > 64))
+      throw new AirspaceError(`${where}: a space title must be 1 to 64 bytes of UTF-8`)
     return { type: 'space', ...rest }
   }
   const schema = def as Schema & { type: string }

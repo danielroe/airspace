@@ -202,7 +202,7 @@ export interface SpaceSpec<C extends readonly string[] = readonly string[], K ex
   readonly type: 'space'
   readonly key: K
   readonly collections: C
-  /** Shown on the OAuth consent screen; falls back to the NSID. */
+  /** Shown on the OAuth consent screen; falls back to the NSID. At most 64 bytes of UTF-8. */
   readonly title?: string
   readonly description?: string
 }
@@ -313,7 +313,7 @@ export function buildModel(namespace: string, model: Record<string, ModelSpec>):
         nsid,
         key: spec.key,
         collections: spec.collections.map(nsidOf),
-        ...(spec.title ? { title: spec.title } : {}),
+        ...(spec.title !== undefined ? { title: spec.title } : {}),
         ...(spec.description ? { description: spec.description } : {}),
       } satisfies SpaceDeclaration
       continue
