@@ -36,11 +36,15 @@ Both `pds.demo.getair.space` and `*.demo.getair.space` need `A`/`AAAA` records a
 
 ## reset job
 
-`reset.mjs` pages `com.atproto.sync.listRepos`, batches them through `com.atproto.admin.getAccountInfos`, and deletes anything older than `RESET_MAX_AGE_HOURS` (default 24). `RESET_KEEP` spares a comma-separated list of DIDs or handles; `RESET_DRY_RUN=1` prints what it would do. On Fly, as a scheduled machine on the app's image:
+`reset.mjs` pages `com.atproto.sync.listRepos`, batches them through `com.atproto.admin.getAccountInfos`, and deletes anything older than `RESET_MAX_AGE_HOURS` (default 24). `RESET_KEEP` spares a comma-separated list of DIDs or handles; `RESET_DRY_RUN=1` prints what it would do.
+
+`.github/workflows/reset-demo-pds.yml` runs it daily at 04:17 UTC through `flyctl ssh console` on the live machine, so the admin password stays in Fly secrets and the script talks to the PDS over the container's own port. It reuses the `FLY_API_TOKEN` secret from the `fly` environment. Dispatch the workflow by hand with `dryRun` set for a rehearsal.
+
+The same thing as a one-off:
 
 ```sh
-fly machine run --schedule daily --command "node reset.mjs" \
-  --env PDS_SERVICE=https://pds.demo.getair.space registry.fly.io/airspace-demo-pds:latest
+fly ssh console --app airspace-demo-pds \
+  --command 'sh -c "PDS_SERVICE=http://127.0.0.1:3000 RESET_DRY_RUN=1 node reset.mjs"'
 ```
 
 ## notes
@@ -48,6 +52,7 @@ fly machine run --schedule daily --command "node reset.mjs" \
 - `@atproto/pds` is pinned to a published build of atproto's spaces alpha, and the airspace test suite pins `@atproto/dev-env` to the same build. A newer alpha can migrate the databases in place without a way back, so back them up before upgrading.
 - `PDS_DEV_MODE` is local only, set by `local.mjs`, because the PDS refuses to start on `http://` without it. It also turns off SSRF protection, so never set it on the deployed host.
 - Invite codes cannot be chosen: `pnpm invite` mints one and prints it, and the docs deployment passes it as `NUXT_PDS_INVITE_CODE`. To cut the demo off, mint a fresh code and change that variable, or call `com.atproto.admin.disableInviteCodes`.
+- Keep the account list short. An account without a published `#atproto_kem` key costs one PLC write when the PDS backfills it, and `plc.directory` rate limits PLC writes; a backlog of a few hundred accounts is enough to hit that limit, which stalls the backfill and blocks new account creation until the backlog is cleared.
 - `local.mjs` runs `@did-plc/server` in memory on port 2582, so local runs never write to `plc.directory`. The real directory is public and permanent: every throwaway account leaves a `did:plc` behind that deleting the account does not remove.
 - A space must be created with `com.atproto.space.createSpace` before anything is written to it, even by its owner. Writes to a missing space answer `SpaceNotFound`.
 - Space methods refuse app password sessions, so `smoke.mjs` uses the access token from `com.atproto.server.createAccount` rather than an app password.

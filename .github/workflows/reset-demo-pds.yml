@@ -1,0 +1,49 @@
+name: reset-demo-pds
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: 'Print what would be deleted instead of deleting it'
+        type: boolean
+        default: false
+      maxAgeHours:
+        description: 'Delete accounts older than this many hours'
+        type: string
+        default: '24'
+      keep:
+        description: 'Comma-separated DIDs or handles to spare'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reset-demo-pds
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: fly
+
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      - name: ♻️ Reset the demo PDS
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          DRY_RUN: ${{ inputs.dryRun && '1' || '0' }}
+          MAX_AGE_HOURS: ${{ inputs.maxAgeHours || '24' }}
+          KEEP: ${{ inputs.keep }}
+        run: |
+          flyctl ssh console --app airspace-demo-pds \
+            --command "sh -c 'PDS_SERVICE=http://127.0.0.1:3000 RESET_DRY_RUN=${DRY_RUN} RESET_MAX_AGE_HOURS=${MAX_AGE_HOURS} RESET_KEEP=${KEEP} node reset.mjs'"
+
+      - name: 🩺 Check the PDS came back
+        run: curl --fail --retry 10 --retry-delay 5 --retry-all-errors https://pds.demo.getair.space/xrpc/_health
