@@ -1,12 +1,12 @@
 import type { Client } from '@atproto/lex-client'
-import type { DidString, RecordSchema } from '@atproto/lex-schema'
+import type { DidString, NsidString, RecordSchema, UriString } from '@atproto/lex-schema'
 import type { Backend, RawRecord, SpaceUri, WriteRef } from './backend.ts'
 import type { Space } from './model.ts'
 import { XrpcResponseError } from '@atproto/lex-client'
 import { LexValidationError } from '@atproto/lex-schema'
 import { isNotFound, PAGE, paginate, readOnly, scoped, spaceUri } from './backend.ts'
 import { cidFromBlob } from './blob.ts'
-import { SpacesUnsupportedError, ValidationError } from './errors.ts'
+import { AirspaceError, SpacesUnsupportedError, ValidationError } from './errors.ts'
 import { com } from './lex/index.ts'
 
 /** A client that reports a failing space call as `SpacesUnsupportedError` when the PDS has no spaces. */
@@ -58,7 +58,9 @@ export function createSpaceBackend({ space, repo, service, client }: SpaceBacken
   }
 
   const page: Backend['page'] = async (schema, { limit, cursor, reverse, unvalidated } = {}) => {
-    const res = await scoped(() => require().call(com.atproto.space.listRecords, { space, repo, collection: schema.$type, limit: limit ?? PAGE, cursor, reverse }))
+    if (reverse)
+      throw new AirspaceError('Spaces cannot list records in reverse, because `com.atproto.space.listRecords` has no `reverse` option.')
+    const res = await scoped(() => require().call(com.atproto.space.listRecords, { space, repo, collection: schema.$type, limit: limit ?? PAGE, cursor }))
     return {
       records: res.records.filter(r => r.value).map((r) => {
         const raw = { uri: `${space}/${repo}/${r.collection}/${r.rkey}`, cid: r.cid, value: r.value }
@@ -113,20 +115,51 @@ export function createSpaceBackend({ space, repo, service, client }: SpaceBacken
   }
 }
 
-export type SpacePolicy = 'public' | 'member-list' | { managingApp: string }
-export type SpaceAppAccess = 'open' | { allowed: readonly string[] }
+/** Only the space's authority (and the apps it authorizes) reads it, and no other writers are tracked. */
+export interface PersonalSpacePolicy {
+  type: 'personal'
+}
+
+/** Access by member list, optionally opened to everyone for reads or writes. */
+export interface MemberSpacePolicy {
+  type: 'member'
+  /** Anyone may read the space, not only members with read access. */
+  publicRead: boolean
+  /** Any account's writes are tracked, except members without write access. */
+  publicWrite: boolean
+  /** When set, only these apps (by OAuth client ID) may read the space. */
+  allowedApps?: readonly string[]
+  /** Publish the policy as a `com.atproto.space.policy` record in the space. */
+  publishPolicy: boolean
+  /** Publish the member list as `com.atproto.memberspace.member` records in the space. */
+  publishMembers: boolean
+}
+
+/** Every read and write decision is deferred to a managing app. */
+export interface ManagedSpacePolicy {
+  type: 'managed'
+  /** The managing app's service, as `did#serviceId`. */
+  managingApp: string
+  /** Publish the policy as a `com.atproto.space.policy` record in the space. */
+  publishPolicy: boolean
+}
+
+export type SpacePolicy = PersonalSpacePolicy | MemberSpacePolicy | ManagedSpacePolicy
+
+/** A policy to apply. Omitted flags default to `false`. */
+export type SpacePolicyInput
+  = | PersonalSpacePolicy
+    | ({ type: 'member' } & Partial<Omit<MemberSpacePolicy, 'type'>>)
+    | ({ type: 'managed', managingApp: string } & Partial<Omit<ManagedSpacePolicy, 'type' | 'managingApp'>>)
 
 export interface SpaceInfo {
-  uri: string
-  read: SpacePolicy
-  write: SpacePolicy
-  appAccess: SpaceAppAccess
+  uri: SpaceUri
+  policy: SpacePolicy
 }
 
 export interface EnsureSpaceOptions {
-  read?: SpacePolicy
-  write?: SpacePolicy
-  appAccess?: SpaceAppAccess
+  /** The policy to create the space with. Defaults to `{ type: 'personal' }`. */
+  policy?: SpacePolicyInput
 }
 
 /** A member of a space, and which halves of the member-list policy they satisfy. */
@@ -138,50 +171,59 @@ export interface SpaceMember {
 
 export type SpaceMemberAccess = Partial<Omit<SpaceMember, 'did'>>
 
-function policyToLex(policy: SpacePolicy) {
-  return policy === 'public'
-    ? com.atproto.simplespace.defs.publicPolicy.build({})
-    : policy === 'member-list'
-      ? com.atproto.simplespace.defs.memberListPolicy.build({})
-      : com.atproto.simplespace.defs.managingAppPolicy.build({ managingApp: policy.managingApp })
+const DEFAULT_POLICY: SpacePolicyInput = { type: 'personal' }
+
+function normalizePolicy(policy: SpacePolicyInput): SpacePolicy {
+  if (policy.type === 'personal')
+    return { type: 'personal' }
+  if (policy.type === 'managed')
+    return { type: 'managed', managingApp: policy.managingApp, publishPolicy: policy.publishPolicy ?? false }
+  return {
+    type: 'member',
+    publicRead: policy.publicRead ?? false,
+    publicWrite: policy.publicWrite ?? false,
+    ...(policy.allowedApps ? { allowedApps: [...policy.allowedApps] } : {}),
+    publishPolicy: policy.publishPolicy ?? false,
+    publishMembers: policy.publishMembers ?? false,
+  }
 }
 
-function appAccessToLex(access: SpaceAppAccess) {
-  return access === 'open'
-    ? com.atproto.simplespace.defs.open.build({})
-    : com.atproto.simplespace.defs.allowList.build({ allowed: [...access.allowed] })
+function policyToLex(input: SpacePolicyInput) {
+  const policy = normalizePolicy(input)
+  if (policy.type === 'personal')
+    return com.atproto.personalspace.policy.$build({})
+  if (policy.type === 'managed')
+    return com.atproto.managedspace.policy.$build({ managingApp: policy.managingApp, publishPolicy: policy.publishPolicy })
+  return com.atproto.memberspace.policy.$build({
+    publicRead: policy.publicRead,
+    publicWrite: policy.publicWrite,
+    ...(policy.allowedApps ? { allowedApps: [...policy.allowedApps] as UriString[] } : {}),
+    publishPolicy: policy.publishPolicy,
+    publishMembers: policy.publishMembers,
+  })
 }
 
-function policyFromLex(value: { $type?: string, managingApp?: string }): SpacePolicy {
-  if (com.atproto.simplespace.defs.publicPolicy.isTypeOf(value))
-    return 'public'
-  if (com.atproto.simplespace.defs.managingAppPolicy.isTypeOf(value))
-    return { managingApp: value.managingApp! }
-  return 'member-list'
-}
-
-function appAccessFromLex(value: { $type?: string, allowed?: string[] }): SpaceAppAccess {
-  if (com.atproto.simplespace.defs.allowList.isTypeOf(value))
-    return { allowed: value.allowed! }
-  return 'open'
+function policyFromLex(value: { $type?: string } & Record<string, unknown>): SpacePolicy {
+  if (com.atproto.personalspace.policy.$isTypeOf(value))
+    return { type: 'personal' }
+  if (com.atproto.managedspace.policy.$isTypeOf(value))
+    return normalizePolicy({ type: 'managed', managingApp: String(value.managingApp), publishPolicy: value.publishPolicy === true })
+  if (com.atproto.memberspace.policy.$isTypeOf(value)) {
+    const apps = Array.isArray(value.allowedApps) ? value.allowedApps.map(String) : undefined
+    return normalizePolicy({ type: 'member', publicRead: value.publicRead === true, publicWrite: value.publicWrite === true, allowedApps: apps, publishPolicy: value.publishPolicy === true, publishMembers: value.publishMembers === true })
+  }
+  throw new AirspaceError(`unsupported space policy: ${String(value.$type)}`)
 }
 
 export interface SpaceManager {
-  /**
-   * Whether the space holds any of this repo's data, from
-   * `com.atproto.space.listSpaces`. True for a space you have only ever
-   * written to, which has no managed configuration and so no `info()`.
-   */
+  /** Whether the space has been created and not deleted. */
   exists: () => Promise<boolean>
-  /**
-   * The space's managed configuration, or `null` when nothing has configured
-   * it. Writing to your own space creates the space but not its configuration,
-   * so `info()` stays `null` until `ensure()` runs; use `exists()` to ask
-   * whether the space is there at all.
-   */
+  /** The space's policy, or `null` when the space has not been created. */
   info: () => Promise<SpaceInfo | null>
+  /** Create the space unless it exists. An existing space keeps its policy. */
   ensure: (options?: EnsureSpaceOptions) => Promise<SpaceInfo>
-  update: (options: EnsureSpaceOptions) => Promise<void>
+  /** Replace the space's policy. Changing its type discards the previous policy's state, such as a member list. */
+  update: (policy: SpacePolicyInput) => Promise<void>
   delete: () => Promise<void>
   members: {
     list: () => Promise<SpaceMember[]>
@@ -190,7 +232,9 @@ export interface SpaceManager {
   }
 }
 
-/** `com.atproto.simplespace` management for a space anchored on the session's DID. */
+const isError = (err: unknown, name: string): boolean => err instanceof XrpcResponseError && err.error === name
+
+/** Space lifecycle and member list management for a space anchored on the session's DID. */
 export function createSpaceManager(space: Space, authority: DidString, client: Client | undefined): SpaceManager {
   const uri = spaceUri(authority, space.type, space.skey)
   const require = (): Client => {
@@ -201,73 +245,63 @@ export function createSpaceManager(space: Space, authority: DidString, client: C
 
   async function info(): Promise<SpaceInfo | null> {
     try {
-      const res = await require().call(com.atproto.simplespace.getSpace, { space: uri })
-      return { uri: res.uri, read: policyFromLex(res.readPolicy), write: policyFromLex(res.writePolicy), appAccess: appAccessFromLex(res.appAccess) }
+      const res = await require().call(com.atproto.space.getSpace, { space: uri })
+      return { uri, policy: policyFromLex(res.policy as { $type?: string } & Record<string, unknown>) }
     }
     catch (err) {
-      if (err instanceof XrpcResponseError && err.error === 'SpaceNotFound')
+      if (isError(err, 'SpaceNotFound'))
         return null
       throw err
     }
   }
 
-  async function exists(): Promise<boolean> {
-    let cursor: string | undefined
-    do {
-      const res = await require().call(com.atproto.space.listSpaces, { type: space.type, did: authority, limit: PAGE, cursor })
-      if (res.spaces.some(view => view.uri === uri))
-        return true
-      cursor = res.cursor
-    } while (cursor)
-    return false
-  }
-
   return {
-    exists,
+    exists: async () => (await info()) !== null,
     info,
     async ensure(options = {}) {
       const existing = await info()
       if (existing)
         return existing
-      const read = options.read ?? 'member-list'
-      const write = options.write ?? 'member-list'
-      const appAccess = options.appAccess ?? 'open'
-      const res = await require().call(com.atproto.simplespace.createSpace, {
-        type: space.type,
-        skey: space.skey,
-        readPolicy: policyToLex(read),
-        writePolicy: policyToLex(write),
-        appAccess: appAccessToLex(appAccess),
-      })
-      return { uri: res.uri, read, write, appAccess }
+      const policy = options.policy ?? DEFAULT_POLICY
+      try {
+        await require().call(com.atproto.space.createSpace, {
+          spaceType: space.type as NsidString,
+          skey: space.skey,
+          policy: policyToLex(policy),
+        })
+      }
+      catch (err) {
+        if (isError(err, 'SpaceAlreadyExists')) {
+          const raced = await info()
+          if (raced)
+            return raced
+        }
+        throw err
+      }
+      return { uri, policy: normalizePolicy(policy) }
     },
-    async update(options) {
-      await require().call(com.atproto.simplespace.updateSpace, {
-        space: uri,
-        readPolicy: options.read ? policyToLex(options.read) : undefined,
-        writePolicy: options.write ? policyToLex(options.write) : undefined,
-        appAccess: options.appAccess ? appAccessToLex(options.appAccess) : undefined,
-      })
+    async update(policy) {
+      await require().call(com.atproto.space.updateSpace, { space: uri, policy: policyToLex(policy) })
     },
     async delete() {
-      await require().call(com.atproto.simplespace.deleteSpace, { space: uri })
+      await require().call(com.atproto.space.deleteSpace, { space: uri })
     },
     members: {
       async list() {
         const out: SpaceMember[] = []
         let cursor: string | undefined
         do {
-          const res = await require().call(com.atproto.simplespace.listMembers, { space: uri, limit: PAGE, cursor })
+          const res = await require().call(com.atproto.memberspace.listMembers, { space: uri, limit: PAGE, cursor })
           out.push(...res.members.map(m => ({ did: m.did, read: m.read, write: m.write })))
           cursor = res.cursor
         } while (cursor)
         return out
       },
       async add(did, access = {}) {
-        await require().call(com.atproto.simplespace.putMember, { space: uri, did, read: access.read ?? true, write: access.write ?? true })
+        await require().call(com.atproto.memberspace.putMembers, { space: uri, members: [{ did, read: access.read ?? true, write: access.write ?? true }] })
       },
       async remove(did) {
-        await require().call(com.atproto.simplespace.removeMember, { space: uri, did })
+        await require().call(com.atproto.memberspace.removeMembers, { space: uri, dids: [did] })
       },
     },
   }

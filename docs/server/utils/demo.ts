@@ -118,6 +118,8 @@ async function build(account: DemoAccount) {
     plugins: [timestamps()],
     session,
   })
+  if (await airspace.workspace.supported())
+    await airspace.workspace.manage.ensure()
   return { session, airspace }
 }
 

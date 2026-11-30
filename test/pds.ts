@@ -75,7 +75,7 @@ export function stubXrpcError(method: string, status: number, body: unknown): vo
 export function hideSpaces(): void {
   const real = fetch
   vi.stubGlobal('fetch', ((input, init) => {
-    if (/\/xrpc\/com\.atproto\.(?:simple)?space\./.test(urlOf(input).pathname))
+    if (/\/xrpc\/com\.atproto\.(?:member|personal|managed)?space\./.test(urlOf(input).pathname))
       return Promise.resolve(Response.json({ error: 'UpstreamFailure', message: 'Upstream service unreachable' }, { status: 502 }))
     return real(input, init)
   }) as typeof fetch)

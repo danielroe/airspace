@@ -74,14 +74,14 @@ type SpaceCollectionClients<C extends Record<string, AnyCollection>, G> = {
 }
 
 interface SpaceClientBase<C extends Record<string, AnyCollection>, G> {
-  /** `at://{authority}/space/{type}/{skey}` */
+  /** `at:space/{authority}/{type}/{skey}` */
   uri: () => Promise<SpaceUri>
   /** Does the PDS serve permissioned spaces? No session needed. One probe per PDS, cached for the life of this client. */
   supported: () => Promise<boolean>
   readonly collections: SpaceCollectionClients<C, G>
   /** Several writes in one commit, validated before anything is sent. */
   batch: Batch<C>
-  /** `com.atproto.simplespace` management; the authority must be the session's own DID. */
+  /** Space lifecycle and member list management; the authority must be the session's own DID. */
   readonly manage: SpaceManager
   blobs: {
     url: (blob: unknown) => Promise<string | null>

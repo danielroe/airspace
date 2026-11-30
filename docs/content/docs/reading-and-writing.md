@@ -73,7 +73,7 @@ Records come back newest first, since the default record key is a timestamp. Pas
 ```ts
 const { records, cursor } = await airspace.projects.page({ limit: 50 })
 await airspace.projects.page({ limit: 50, cursor }) // `cursor` is absent on the last page
-await airspace.projects.page({ reverse: true }) // oldest first
+await airspace.projects.page({ reverse: true }) // oldest first, public repo only
 ```
 
 ## concurrent writes

@@ -2,10 +2,10 @@ import type { AirspaceRecord, Infer, Plain } from '../src/index.ts'
 import type { TestPds } from './pds.ts'
 import { l as lex } from '@atproto/lex-schema'
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { belongsTo, ConflictError, createAirspace, defineCollection, defineSpace, parseAtUri, ScopeError, SpacesUnsupportedError, ValidationError } from '../src/index.ts'
+import { belongsTo, ConflictError, createAirspace, defineCollection, defineSpace, hasMany, parseAtUri, ScopeError, SpacesUnsupportedError, ValidationError } from '../src/index.ts'
 import { com } from '../src/lex/index.ts'
 import { spacesSupported } from '../src/supported.ts'
-import { workspace as declaration, location, project, projectCategory, projectCategoryV2 } from './fixtures/lex.ts'
+import { bookmark, workspace as declaration, location, note, project, projectCategory, projectCategoryV2 } from './fixtures/lex.ts'
 import { countCalls, hideSpaces, startTestPds, stubXrpcError } from './pds.ts'
 
 type Project = Plain<Infer<typeof project>>
@@ -53,6 +53,7 @@ describe('defineSpace', () => {
       session: account.session,
     })
     expectTypeOf(airspace.projects).toEqualTypeOf<typeof airspace.collections.projects>()
+    await airspace.workspace.manage.ensure()
     const cat = await airspace.categories.create({ name: 'Derived category', createdAt: now() })
     const draft = await airspace.workspace.projects.create({ name: 'Derived', category: { uri: cat.uri, cid: cat.cid }, createdAt: now() })
     await airspace.workspace.projects.publish(draft.rkey)
@@ -77,15 +78,37 @@ describe('defineSpace', () => {
 
   it('parses both URI shapes', () => {
     expect(parseAtUri('at://did:plc:a/dev.example.project/abc')).toEqual({ authority: 'did:plc:a', author: 'did:plc:a', collection: 'dev.example.project', rkey: 'abc' })
-    expect(parseAtUri('at://did:plc:a/space/dev.example.workspace/self/did:plc:b/dev.example.project/abc')).toEqual({
+    expect(parseAtUri('at:space/did:plc:a/dev.example.workspace/self/did:plc:b/dev.example.project/abc')).toEqual({
       authority: 'did:plc:a',
       space: { type: 'dev.example.workspace', skey: 'self' },
       author: 'did:plc:b',
       collection: 'dev.example.project',
       rkey: 'abc',
     })
-    expect(parseAtUri('at://did:plc:a/space/dev.example.workspace/self').space).toEqual({ type: 'dev.example.workspace', skey: 'self' })
+    expect(parseAtUri('at:space/did:plc:a/dev.example.workspace/self').space).toEqual({ type: 'dev.example.workspace', skey: 'self' })
     expect(parseAtUri('at://alice.example.com/dev.example.project/abc').authority).toBe('alice.example.com')
+  })
+
+  it('reads a space URI in the earlier alpha form', () => {
+    expect(parseAtUri('at://did:plc:a/space/dev.example.workspace/self/did:plc:b/dev.example.project/abc'))
+      .toEqual(parseAtUri('at:space/did:plc:a/dev.example.workspace/self/did:plc:b/dev.example.project/abc'))
+    expect(parseAtUri('at://did:plc:a/space/dev.example.workspace/self').space).toEqual({ type: 'dev.example.workspace', skey: 'self' })
+    expect(() => parseAtUri('at://did:plc:a/space/dev.example.workspace')).toThrow(/malformed space URI/)
+  })
+
+  it('rejects a space URI with a handle, a missing part or the wrong length', () => {
+    for (const uri of [
+      'at:space/alice.example.com/dev.example.workspace/self',
+      'at:space/did:plc:a/dev.example.workspace',
+      'at:space/did:plc:a/dev.example.workspace/self/did:plc:b',
+      'at:space/did:plc:a/dev.example.workspace/self/did:plc:b/dev.example.project',
+      'at:space/did:plc:a/dev.example.workspace/self/did:plc:b/dev.example.project/abc/extra',
+      'at:space/did:plc:a//self',
+      'at:space/did:plc:a/not-an-nsid/self',
+      'at:space/did:plc:a/dev.example.workspace/self/not-a-did/dev.example.project/abc',
+    ]) {
+      expect(() => parseAtUri(uri), uri).toThrow(/malformed/)
+    }
   })
 
   it('rejects an authority that is not a DID or a handle, and any malformed segment', () => {
@@ -100,10 +123,8 @@ describe('defineSpace', () => {
       'at://did:plc:foo/not-an-nsid/abc',
       'at://did:plc:foo/dev.example.project/has space',
       'at://did:plc:foo/dev.example.project/..',
-      'at://did:plc:a/space/dev.example.workspace/self/not-a-did/dev.example.project/abc',
-      'at://did:plc:a/space/dev.example.workspace/self/did:plc:b/dev.example.project/abc/extra',
     ]) {
-      expect(() => parseAtUri(uri), uri).toThrow(/malformed|not an at:\/\/ URI/)
+      expect(() => parseAtUri(uri), uri).toThrow(/malformed|not an AT URI/)
     }
   })
 })
@@ -111,17 +132,17 @@ describe('defineSpace', () => {
 describe('space client', () => {
   it('resolves the space URI against the identity and exposes collections', async () => {
     const { airspace, account } = await setup()
-    expect(await airspace.workspace.uri()).toBe(`at://${account.did}/space/dev.example.workspace/self`)
+    expect(await airspace.workspace.uri()).toBe(`at:space/${account.did}/dev.example.workspace/self`)
     expect(airspace.workspace).toBe(airspace.spaces.workspace)
     expect(airspace.workspace.projects).toBe(airspace.workspace.collections.projects)
   })
 
-  it('manages the space through simplespace', async () => {
+  it('manages the space and its member list', async () => {
     const { airspace } = await setup()
     expect(await airspace.workspace.manage.info()).toBeNull()
 
-    const created = await airspace.workspace.manage.ensure({ read: 'member-list', write: 'member-list' })
-    expect(created.uri).toBe(await airspace.workspace.uri())
+    const created = await airspace.workspace.manage.ensure({ policy: { type: 'member' } })
+    expect(created).toEqual({ uri: await airspace.workspace.uri(), policy: { type: 'member', publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false } })
     expect(await airspace.workspace.manage.ensure()).toEqual(created)
 
     await airspace.workspace.manage.members.add('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')
@@ -131,25 +152,51 @@ describe('space client', () => {
     await airspace.workspace.manage.members.remove('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')
     expect(await airspace.workspace.manage.members.list()).toEqual([])
 
-    await airspace.workspace.manage.update({ read: 'public' })
-    expect(await airspace.workspace.manage.info()).toEqual({ uri: await airspace.workspace.uri(), read: 'public', write: 'member-list', appAccess: 'open' })
+    await airspace.workspace.manage.update({ type: 'member', publicRead: true, allowedApps: ['https://app.example.com/oauth-client-metadata.json'] })
+    expect(await airspace.workspace.manage.info()).toEqual({
+      uri: await airspace.workspace.uri(),
+      policy: { type: 'member', publicRead: true, publicWrite: false, allowedApps: ['https://app.example.com/oauth-client-metadata.json'], publishPolicy: false, publishMembers: false },
+    })
+
+    await airspace.workspace.manage.update({ type: 'personal' })
+    expect((await airspace.workspace.manage.info())?.policy).toEqual({ type: 'personal' })
 
     await airspace.workspace.manage.delete()
     expect(await airspace.workspace.manage.info()).toBeNull()
   })
 
-  it('reports a space written to but never configured as existing', async () => {
+  it('needs the space created before anything is written to it', async () => {
     const { airspace } = await setup()
     expect(await airspace.workspace.manage.exists()).toBe(false)
 
     const cat = await airspace.categories.create({ name: 'Category', createdAt: now() })
-    await airspace.workspace.projects.create({ name: 'Draft', category: { uri: cat.uri, cid: cat.cid }, createdAt: now() })
-    expect(await airspace.workspace.manage.exists()).toBe(true)
-    expect(await airspace.workspace.manage.info()).toBeNull()
+    const draft = { name: 'Draft', category: { uri: cat.uri, cid: cat.cid }, createdAt: now() }
+    await expect(airspace.workspace.projects.create(draft)).rejects.toThrow(/Space not found/)
 
     await airspace.workspace.manage.ensure()
+    const calls = countCalls()
     expect(await airspace.workspace.manage.exists()).toBe(true)
-    expect(await airspace.workspace.manage.info()).not.toBeNull()
+    vi.unstubAllGlobals()
+    expect(calls).toEqual(['com.atproto.space.getSpace'])
+    await airspace.workspace.projects.create(draft)
+    expect(await airspace.workspace.projects.list()).toHaveLength(1)
+
+    await airspace.workspace.manage.delete()
+    expect(await airspace.workspace.manage.exists()).toBe(false)
+  })
+
+  it('creates a personal space by default, and keeps the policy of one that exists', async () => {
+    const { airspace } = await setup()
+    const created = await airspace.workspace.manage.ensure()
+    expect(created).toEqual({ uri: await airspace.workspace.uri(), policy: { type: 'personal' } })
+    expect(await airspace.workspace.manage.ensure({ policy: { type: 'member', publicRead: true } })).toEqual(created)
+  })
+
+  it('settles concurrent ensure() calls on one space', async () => {
+    const { airspace } = await setup()
+    const [a, b] = await Promise.all([airspace.workspace.manage.ensure(), airspace.workspace.manage.ensure()])
+    expect(a).toEqual({ uri: await airspace.workspace.uri(), policy: { type: 'personal' } })
+    expect(b).toEqual(a)
   })
 
   it('reads and writes typed records inside the space, invisible to the public repo', async () => {
@@ -190,7 +237,7 @@ describe('space client', () => {
     expect(last.records.map(r => r.value.name)).toEqual(['a'])
     expect(last.cursor).toBeUndefined()
 
-    expect((await airspace.workspace.categories.page({ limit: 2, reverse: true })).records.map(r => r.value.name)).toEqual(['a', 'b'])
+    await expect(airspace.workspace.categories.page({ limit: 2, reverse: true })).rejects.toThrow(/reverse/)
     expect((await airspace.workspace.categories.list()).map(r => r.value.name)).toEqual(['e', 'd', 'c', 'b', 'a'])
   })
 
@@ -336,6 +383,26 @@ describe('space client', () => {
 
     expect((await airspace.resolve(draft.uri, categories))?.value.name).toBe('Draft category')
     expect((await airspace.resolve(draft.uri))?.cid).toBe(draft.cid)
+    const legacy = draft.uri.replace(/^at:space\/([^/]+)\//, 'at://$1/space/')
+    expect((await airspace.resolve(legacy, categories))?.value.name).toBe('Draft category')
+  })
+
+  it('follows refs holding space URIs, in either form', async () => {
+    const account = await pds.account()
+    const notes = defineCollection(note)
+    const bookmarks = defineCollection(bookmark, { relations: { tags: hasMany(notes, 'tags') } })
+    const shelf = defineSpace({ nsid: 'dev.example.shelf', key: 'literal:self' }, { collections: { notes, bookmarks } })
+    const airspace = createAirspace({ identity: { did: account.did, service: pds.service }, spaces: { shelf }, session: account.session })
+    await airspace.shelf.manage.ensure()
+    const tags = await Promise.all(['first', 'second'].map(body => airspace.shelf.notes.create({ body })))
+    const created = await airspace.shelf.bookmarks.create({ subject: 'https://example.com', label: 'tagged' })
+    const stored = (await airspace.shelf.bookmarks.get(created.rkey))!
+    const legacy = (uri: string) => uri.replace(/^at:space\/([^/]+)\//, 'at://$1/space/')
+
+    for (const form of [(uri: string) => uri, legacy]) {
+      const record = { ...stored, value: { ...stored.value, tags: tags.map(tag => ({ uri: form(tag.uri), cid: tag.cid })) } }
+      expect((await airspace.shelf.bookmarks.resolve(record, 'tags')).map(tag => tag.uri)).toEqual(tags.map(tag => tag.uri))
+    }
   })
 
   it('batches writes inside the space in one commit', async () => {
@@ -376,6 +443,9 @@ describe('space client', () => {
 
     const stored = await airspace.workspace.projects.get(draft.rkey)
     expect(stored!.value.category.uri).toBe(`at://${account.did}/dev.example.projectCategory/${cat.rkey}`)
+    const legacy = cat.uri.replace(/^at:space\/([^/]+)\//, 'at://$1/space/')
+    const fromLegacy = await airspace.workspace.projects.create({ name: 'Legacy ref', category: { uri: legacy, cid: cat.cid }, createdAt: now() })
+    expect((await airspace.workspace.projects.get(fromLegacy.rkey))!.value.category.uri).toBe(stored!.value.category.uri)
 
     const [joined] = await airspace.workspace.projects.list({ with: ['category'] })
     expect(joined!.related.category?.value.name).toBe('Draft category')
@@ -401,7 +471,7 @@ describe('space client', () => {
     const { airspace } = await setup()
     await airspace.workspace.manage.ensure()
     const cat = await airspace.workspace.categories.create({ name: 'Draft category', createdAt: now() })
-    expect(cat.uri).toContain('/space/')
+    expect(cat.uri).toMatch(/^at:space\//)
     const draft = { name: 'Draft', category: { uri: cat.uri, cid: cat.cid }, createdAt: now() }
     expect(await airspace.workspace.projects.validate(draft)).toEqual({ ok: true })
     await airspace.workspace.projects.create(draft)
@@ -449,14 +519,14 @@ describe('space support', () => {
     const calls = countCalls()
     expect(await airspace.workspace.supported()).toBe(true)
     expect(await airspace.workspace.supported()).toBe(true)
-    expect(calls.filter(call => call === 'com.atproto.simplespace.getSpace')).toHaveLength(1)
+    expect(calls.filter(call => call === 'com.atproto.space.getSpace')).toHaveLength(1)
   })
 
   it.each([
     ['a credential refusal', 401, { error: 'AuthMissing', message: 'Authentication Required' }],
     ['an unimplemented method', 501, { error: 'MethodNotImplemented', message: 'Method Not Implemented' }],
     ['a failed proxy', 502, { error: 'UpstreamFailure', message: 'Upstream service unreachable' }],
-    ['an unroutable method', 400, { error: 'InvalidRequest', message: 'No service configured for com.atproto.simplespace.getSpace' }],
+    ['an unroutable method', 400, { error: 'InvalidRequest', message: 'No service configured for com.atproto.space.getSpace' }],
     ['a bodiless refusal', 400, null],
   ])('does not read %s as an answer from the space domain', async (_label, status, body) => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response(body && JSON.stringify(body), { status })))
@@ -482,7 +552,7 @@ describe('space support', () => {
 
   it('reports a PDS that refuses the method as missing auth rather than passing on the refusal', async () => {
     const { airspace } = await setup()
-    stubXrpcError('com.atproto.simplespace.getSpace', 401, { error: 'AuthMissing', message: 'Authentication Required' })
+    stubXrpcError('com.atproto.space.getSpace', 401, { error: 'AuthMissing', message: 'Authentication Required' })
     await expect(airspace.workspace.manage.info()).rejects.toThrow(SpacesUnsupportedError)
   })
 
@@ -490,7 +560,7 @@ describe('space support', () => {
     const { airspace } = await setup()
     const real = fetch
     vi.stubGlobal('fetch', ((input, init) => {
-      if (/\/xrpc\/com\.atproto\.(?:simple)?space\./.test(new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname))
+      if (/\/xrpc\/com\.atproto\.(?:member)?space\./.test(new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname))
         return Promise.resolve(Response.json({ error: 'InvalidToken', message: 'Missing required scope "space:dev.example.workspace?skey=self"' }, { status: 403 }))
       return real(input, init)
     }) as typeof fetch)
@@ -505,7 +575,7 @@ describe('space support', () => {
     const { airspace } = await setup()
     const real = fetch
     vi.stubGlobal('fetch', ((input, init) => {
-      if (/\/xrpc\/com\.atproto\.simplespace\./.test(new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname))
+      if (/\/xrpc\/com\.atproto\.(?:member)?space\./.test(new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname))
         return Promise.resolve(Response.json({ error: 'InvalidToken', message: 'Missing required scope "space:dev.example.workspace?skey=self&manage=create"' }, { status: 403 }))
       return real(input, init)
     }) as typeof fetch)
