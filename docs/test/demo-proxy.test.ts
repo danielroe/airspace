@@ -32,6 +32,12 @@ describe('demo proxy', () => {
       .toMatchObject({ ok: false, status: 403 })
     expect(inspect({ method: 'com.atproto.space.listRecords', params: params({ space: `at:space/${did}/${workspace.type}/self`, collection: notes.nsid }) }))
       .toEqual({ ok: true, authenticated: true })
+    expect(inspect({ method: 'com.atproto.space.createSpace', params: params(), body: { spaceType: 'com.example.other', policy: {} } }))
+      .toMatchObject({ ok: false, status: 403 })
+    expect(inspect({ method: 'com.atproto.space.listSpaces', params: params({ spaceType: 'com.example.other' }) }))
+      .toMatchObject({ ok: false, status: 403 })
+    expect(inspect({ method: 'com.atproto.space.createSpace', params: params(), body: { spaceType: workspace.type, policy: {} } }))
+      .toEqual({ ok: true, authenticated: true })
   })
 
   it('should refuse methods that are not proxied at all', () => {

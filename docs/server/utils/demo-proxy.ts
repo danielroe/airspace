@@ -51,11 +51,9 @@ export function inspect({ method, params, body }: ProxyRequest): ProxyDecision {
       return outside()
   }
 
-  for (const uri of values('space')) {
-    const [prefix, , type] = uri.split('/')
-    if (prefix !== 'at:space' || !type || !spaces.has(type))
-      return deny(`the demo grant only covers the ${workspace.type} space`)
-  }
+  const types = [...values('space').map(uri => uri.startsWith('at:space/') ? uri.split('/')[2] : undefined), ...values('spaceType')]
+  if (types.some(type => !type || !spaces.has(type)))
+    return deny(`the demo grant only covers the ${workspace.type} space`)
 
   if (Array.isArray(record.writes)) {
     for (const write of record.writes) {
