@@ -1,10 +1,9 @@
 blockExoticSubdeps: false
 
+minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
   - '@comark/vue@0.7.0'
   - comark@0.7.0
-
-shellEmulator: true
 
 trustPolicy: no-downgrade
 
@@ -14,6 +13,8 @@ trustPolicyExclude:
   - '@noble/secp256k1@1.7.2'
   - semver@6.3.1
   - chokidar@4.0.3
+
+shellEmulator: true
 
 packages:
   - examples/*
@@ -30,4 +31,3 @@ allowBuilds:
   protobufjs: false
   sharp: true
   simple-git-hooks: true
-
