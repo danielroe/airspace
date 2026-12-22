@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@comark/vue": "^0.9.0",
-    "@nuxt/fonts": "https://pkg.pr.new/@nuxt/fonts@35924e7",
+    "@nuxt/fonts": "^1.2.2",
     "airspace": "workspace:*",
     "comark": "^0.9.0",
     "nitro": "3.0.261103-rc",
