@@ -202,10 +202,15 @@ export function createCollectionClient<S extends RecordSchema, R extends Relatio
       return hit.value as Promise<T>
     const entry = { at: ctx.ttl > 0 ? Date.now() : Infinity, value: store ? fromStore(key, load) : load() }
     cache.set(key, entry)
+    const evict = () => {
+      // Invalidation or expiry may have put a newer read under the same key.
+      if (cache.get(key) === entry)
+        cache.delete(key)
+    }
     entry.value.then(() => {
       if (ctx.ttl === 0)
-        cache.delete(key)
-    }, () => cache.delete(key))
+        evict()
+    }, evict)
     return entry.value as Promise<T>
   }
 
