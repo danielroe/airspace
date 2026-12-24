@@ -97,8 +97,8 @@
     "dev:pds": "node test/pds-serve.mjs"
   },
   "peerDependencies": {
-    "@atproto/oauth-client-browser": "^0.5.0",
-    "@atproto/oauth-client-node": "^0.5.0",
+    "@atproto/oauth-client-browser": "^0.5.0 || ^0.6.0",
+    "@atproto/oauth-client-node": "^0.5.0 || ^0.7.0",
     "comark": "^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0"
   },
   "peerDependenciesMeta": {
@@ -115,8 +115,8 @@
   "dependencies": {
     "@atproto/lex-client": "^0.7.0",
     "@atproto/lex-data": "^0.1.8",
-    "@atproto/lex-json": "^0.1.6",
-    "@atproto/lex-password-session": "^0.3.0",
+    "@atproto/lex-json": "^0.2.0",
+    "@atproto/lex-password-session": "^0.4.0",
     "@atproto/lex-schema": "^0.4.0",
     "image-meta": "^0.3.0"
   },
@@ -124,10 +124,10 @@
     "@antfu/eslint-config": "10.0.0",
     "@arethetypeswrong/core": "0.18.5",
     "@atproto/dev-env": "0.0.0-spaces-alpha-20261124235736",
-    "@atproto/lex": "0.8.1",
-    "@atproto/lex-document": "0.2.0",
-    "@atproto/oauth-client-browser": "0.5.21",
-    "@atproto/oauth-client-node": "0.5.24",
+    "@atproto/lex": "0.8.5",
+    "@atproto/lex-document": "0.2.3",
+    "@atproto/oauth-client-browser": "0.6.2",
+    "@atproto/oauth-client-node": "0.7.0",
     "@types/node": "26.6.11",
     "@types/ws": "8.18.2",
     "@vitest/coverage-v8": "5.1.2",
