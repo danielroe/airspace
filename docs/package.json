@@ -11,11 +11,11 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
-    "@comark/vue": "^0.9.0",
+    "@comark/vue": "^0.11.0",
     "@nuxt/fonts": "^1.2.2",
     "airspace": "workspace:*",
-    "comark": "^0.9.0",
-    "nitro": "3.0.261221-rc",
+    "comark": "^0.11.0",
+    "nitro": "3.0.26122300",
     "nuxt": "^5.0.0-alpha.0",
     "ofetch": "2.0.0-alpha.3",
     "rangi": "^2.2.0",
@@ -24,6 +24,6 @@
   },
   "devDependencies": {
     "pagefind": "1.6.0",
-    "subset-font": "2.9.0"
+    "subset-font": "2.10.0"
   }
 }
